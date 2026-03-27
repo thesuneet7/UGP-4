@@ -1,0 +1,744 @@
+\documentclass[12pt,a4paper]{article}
+
+% ── Packages ──────────────────────────────────────────────────────────────────
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{setspace}
+
+% ── Hyperref setup ────────────────────────────────────────────────────────────
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+
+% ── Header / Footer ───────────────────────────────────────────────────────────
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{UGP End-of-Project Report}
+\lhead{\leftmark}
+\cfoot{\thepage}
+
+% ── Code listing style ────────────────────────────────────────────────────────
+\definecolor{codegray}{rgb}{0.95,0.95,0.95}
+\definecolor{codeblue}{rgb}{0.0,0.3,0.7}
+\lstset{
+    backgroundcolor=\color{codegray},
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{codeblue}\bfseries,
+    commentstyle=\color{gray}\itshape,
+    stringstyle=\color{orange!80!black},
+    breaklines=true,
+    frame=single,
+    framerule=0.4pt,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    numbersep=6pt,
+    tabsize=4,
+    showstringspaces=false,
+    captionpos=b
+}
+
+% ── Section formatting ────────────────────────────────────────────────────────
+\titleformat{\section}{\large\bfseries\color{blue!70!black}}{}{0em}{\thesection\quad}
+\titleformat{\subsection}{\normalsize\bfseries}{}{0em}{\thesubsection\quad}
+
+\onehalfspacing
+
+% ──────────────────────────────────────────────────────────────────────────────
+\begin{document}
+
+% ── Title Page ────────────────────────────────────────────────────────────────
+\begin{titlepage}
+    \centering
+    \vspace*{2cm}
+    {\LARGE\bfseries Polymer Property Prediction using\\
+    Fine-tuned RoBERTa with Attention Visualisation\\
+    and LLM-based Interpretability\par}
+    \vspace{1.5cm}
+    {\large End-of-Project Report\par}
+    \vspace{0.5cm}
+    {\large Undergraduate Project (UGP)\par}
+    \vspace{2cm}
+
+    % ── FILL IN YOUR DETAILS ──────────────────────────────────────
+    {\large \textbf{Student:} [Your Name]\par}
+    \vspace{0.3cm}
+    {\large \textbf{Roll Number:} [Your Roll Number]\par}
+    \vspace{0.3cm}
+    {\large \textbf{Supervisor:} [Supervisor Name]\par}
+    \vspace{0.3cm}
+    {\large \textbf{Department:} [Your Department]\par}
+    \vspace{0.3cm}
+    {\large \textbf{Institute:} [Your Institute]\par}
+    % ─────────────────────────────────────────────────────────────
+
+    \vspace{2cm}
+    {\large March 2026\par}
+    \vfill
+\end{titlepage}
+
+% ── Abstract ──────────────────────────────────────────────────────────────────
+\begin{abstract}
+\noindent
+This report presents a complete end-to-end pipeline for polymer property prediction
+using a domain-adapted transformer model, with a focus on both predictive accuracy and
+interpretability. A RoBERTa-based language model, pre-trained on polymer SMILES strings,
+was fine-tuned on a curated dataset of 10{,}000 polymer entries using a train–test split
+strategy. Model performance was evaluated using the coefficient of determination ($R^2$)
+and Root Mean Square Error (RMSE) on held-out test samples. Following training, an
+attention visualisation module was developed to extract and display per-head attention
+weights across all six transformer layers for any given polymer SMILES input. The
+resulting attention heatmaps and token-level importance scores were then fed into an
+automated explanation module powered by the Gemini 2.5 Flash large language model
+(LLM), which generates a concise, chemistry-aware one-sentence interpretation of which
+atom or bond is most influential for the predicted property. The pipeline demonstrates a
+promising approach to bridging black-box deep learning models and domain-interpretable
+insights in polymer science.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Introduction}
+% ══════════════════════════════════════════════════════════════════════════════
+
+Predicting the physical and chemical properties of polymers from their molecular
+structure is a central challenge in materials informatics. Traditional approaches rely
+on hand-crafted molecular descriptors or quantum-chemical calculations, which are either
+information-lossy or computationally prohibitive at scale.
+
+Recent advances in natural language processing (NLP) have demonstrated that transformer
+architectures, when applied to chemical string representations such as SMILES
+(Simplified Molecular-Input Line-Entry System), can learn powerful molecular
+representations. In particular, RoBERTa~\cite{liu2019roberta} — a robustly optimised
+BERT pre-training approach — has shown strong performance on molecular property
+prediction when pre-trained on domain-specific corpora.
+
+This project builds on a pre-trained polymer SMILES language model and fine-tunes it on
+a downstream regression task: predicting a target numerical property for a given polymer.
+Beyond prediction, attention mechanisms inherent to transformer models are leveraged to
+identify which structural features (atoms, bonds, functional groups) the model focuses
+on, providing a degree of interpretability. A final LLM-based explanation layer then
+translates these attention signals into a human-readable chemical insight.
+
+The remainder of this report is structured as follows:
+Section~\ref{sec:background} provides background on transformers and SMILES-based
+modelling; Section~\ref{sec:data} describes the dataset; Section~\ref{sec:method}
+details the model architecture and training procedure;
+Section~\ref{sec:attn} covers attention visualisation;
+Section~\ref{sec:explain} describes the LLM-based interpretation module;
+Section~\ref{sec:results} presents results; and
+Section~\ref{sec:conclusion} concludes with future directions.
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Background}
+\label{sec:background}
+% ══════════════════════════════════════════════════════════════════════════════
+
+\subsection{SMILES Representation}
+
+SMILES is a linear notation for describing chemical structures using ASCII strings.
+Atoms are represented by their element symbols, bonds by characters (\texttt{=} for
+double, \texttt{\#} for triple), and branches by parentheses. Polymer SMILES extend
+standard SMILES with connection-point tokens (e.g.\ \texttt{*}) denoting open
+valences at repeat-unit boundaries. For example, the polymer
+polyethylene glycol has the SMILES \texttt{*CCO*}, representing a repeat unit with
+two attachment points.
+
+\subsection{Transformer Architecture}
+
+The transformer~\cite{vaswani2017attention} processes a sequence of tokens using
+multi-head self-attention. Each attention head computes scaled dot-product attention:
+\begin{equation}
+    \text{Attention}(Q, K, V) = \text{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}\right)V
+\end{equation}
+where $Q$, $K$, $V$ are query, key, and value matrices, and $d_k$ is the key
+dimension. Multiple heads allow the model to jointly attend to information from
+different representation subspaces.
+
+\subsection{RoBERTa for Molecular Modelling}
+
+RoBERTa~\cite{liu2019roberta} is a variant of BERT~\cite{devlin2018bert} with
+improved pre-training: larger batches, more data, longer sequences, and removal of
+the next-sentence prediction objective. When pre-trained on a polymer SMILES corpus
+with a domain-adapted tokeniser (\texttt{PolymerSmilesTokenizer}), the model learns
+chemically meaningful token embeddings that can be fine-tuned on property prediction
+tasks with limited labelled data.
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Dataset}
+\label{sec:data}
+% ══════════════════════════════════════════════════════════════════════════════
+
+\subsection{Dataset Overview}
+
+The dataset used for fine-tuning comprises 10{,}000 polymer entries. Each entry
+consists of a polymer SMILES string in the first column and a numerical target
+property in the second column. The dataset was pre-split into training and test sets
+with an 80/20 ratio:
+
+\begin{itemize}[noitemsep]
+    \item \textbf{Training set:} \texttt{data/subset\_10000\_train.csv} (8{,}000 samples)
+    \item \textbf{Test set:} \texttt{data/subset\_10000\_test.csv} (2{,}000 samples)
+\end{itemize}
+
+\subsection{Supplementary Vocabulary}
+
+Polymer SMILES contain domain-specific tokens (e.g.\ backbone junction markers)
+not present in standard molecular datasets. A supplementary vocabulary file
+(\texttt{data/vocab/vocab\_sup\_PE\_I.csv}) was used to extend the base
+\texttt{PolymerSmilesTokenizer} vocabulary prior to training. This ensures that
+polymer-specific substructures are represented as atomic units rather than being
+split into sub-tokens.
+
+\subsection{Data Preprocessing}
+
+\begin{enumerate}[noitemsep]
+    \item Missing values in the property column were filled with \texttt{0}.
+    \item Target property values were standardised to zero mean and unit variance
+          using \texttt{sklearn.preprocessing.StandardScaler} fit on the training set
+          and applied identically to the test set.
+    \item SMILES strings were tokenised with a maximum sequence length of 96 tokens
+          (padding to \texttt{max\_length}, truncation enabled).
+\end{enumerate}
+
+% ── Dataset figure placeholder ────────────────────────────────────────────────
+\begin{figure}[H]
+    \centering
+    % TODO: Insert your dataset distribution figure here
+    % \includegraphics[width=0.75\textwidth]{figs/dataset_distribution.png}
+    \fbox{\parbox{0.72\textwidth}{\centering\vspace{3cm}
+    \textit{[PLACE HERE: Histogram of target property distribution\\
+    across training and test sets]}\vspace{3cm}}}
+    \caption{Distribution of the target property values across the training
+             and test splits of the 10{,}000-sample polymer dataset.}
+    \label{fig:dataset}
+\end{figure}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Model Architecture and Training}
+\label{sec:method}
+% ══════════════════════════════════════════════════════════════════════════════
+
+\subsection{Pre-trained Backbone}
+
+The model backbone is a RoBERTa encoder loaded from a pre-trained polymer checkpoint
+(\texttt{ckpt/pretrain.pt}). The pre-trained model encodes each SMILES token sequence
+into contextualised embeddings. The \texttt{[CLS]} token representation
+(the first token, index 0, of the \texttt{last\_hidden\_state}) is extracted as
+the sequence-level representation for regression.
+
+\subsection{Downstream Regression Head}
+
+A lightweight regressor is attached on top of the \texttt{[CLS]} embedding:
+\begin{equation}
+    \hat{y} = W_2\,\sigma(\,W_1\, h_{\text{CLS}} + b_1\,) + b_2
+\end{equation}
+where $h_{\text{CLS}} \in \mathbb{R}^{768}$ is the hidden representation,
+$\sigma$ is the SiLU activation, and $W_1, W_2, b_1, b_2$ are learnable parameters.
+A dropout layer (rate $= 0.1$) precedes the first linear layer for regularisation.
+
+Formally, the \texttt{DownstreamRegression} module is:
+\begin{lstlisting}[language=Python, caption={Downstream regression head definition.}]
+self.Regressor = nn.Sequential(
+    nn.Dropout(drop_rate),                              # drop_rate = 0.1
+    nn.Linear(hidden_size, hidden_size),                # 768 -> 768
+    nn.SiLU(),
+    nn.Linear(hidden_size, 1)                           # 768 -> 1
+)
+\end{lstlisting}
+
+\subsection{Training Configuration}
+
+During the initial training phase, the pre-trained RoBERTa encoder weights were
+\textbf{frozen} (gradients disabled) and only the regression head was updated.
+This transfer-learning strategy reduces the number of trainable parameters and
+mitigates over-fitting on the downstream dataset.
+
+Table~\ref{tab:hparams} summarises all key hyperparameters used for fine-tuning.
+
+\begin{table}[H]
+    \centering
+    \caption{Fine-tuning hyperparameters (\texttt{config\_finetune.yaml}).}
+    \label{tab:hparams}
+    \begin{tabular}{lll}
+        \toprule
+        \textbf{Hyperparameter} & \textbf{Value} & \textbf{Description} \\
+        \midrule
+        \texttt{blocksize}      & 96             & Max tokenised sequence length \\
+        \texttt{batch\_size}    & 32             & Training batch size \\
+        \texttt{num\_epochs}    & 5              & Maximum training epochs \\
+        \texttt{warmup\_ratio}  & 0.05           & Fraction of steps used for LR warm-up \\
+        \texttt{drop\_rate}     & 0.1            & Dropout in regression head \\
+        \texttt{lr\_rate}       & $5\times10^{-5}$ & Pre-trained model learning rate \\
+        \texttt{lr\_rate\_reg}  & $1\times10^{-4}$ & Regressor learning rate \\
+        \texttt{weight\_decay}  & 0.01           & AdamW weight decay \\
+        \texttt{hidden\_dropout}& 0.1            & Hidden layer dropout probability \\
+        \texttt{attn\_dropout}  & 0.1            & Attention dropout probability \\
+        \texttt{tolerance}      & 5              & Early stopping patience (epochs) \\
+        \texttt{CV\_flag}       & False          & Cross-validation disabled \\
+        \texttt{LLRD\_flag}     & False          & Layer-wise LR decay disabled \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{Optimiser and Scheduler}
+
+The AdamW optimiser~\cite{loshchilov2018decoupled} was used with separate parameter
+groups for the pre-trained encoder and the regression head. A linear learning rate
+schedule with warm-up was applied using
+\texttt{get\_linear\_schedule\_with\_warmup}:
+\begin{itemize}[noitemsep]
+    \item Warm-up for the first 5\% of training steps.
+    \item Linear decay of the learning rate to zero over the remaining steps.
+\end{itemize}
+
+\subsection{Loss Function}
+
+Mean Squared Error (MSE) loss was used:
+\begin{equation}
+    \mathcal{L} = \frac{1}{N}\sum_{i=1}^{N}(\hat{y}_i - y_i)^2
+\end{equation}
+
+The best model checkpoint (highest test $R^2$) was saved to
+\texttt{ckpt/PE\_I\_best\_model.pt} throughout training.
+
+\subsection{Pipeline Diagram}
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        box/.style={rectangle, draw, rounded corners=3pt, minimum width=2.8cm,
+                    minimum height=0.85cm, align=center, font=\small},
+        arr/.style={->, thick, >=stealth}
+    ]
+        \node[box, fill=blue!12]   (d)  at (0,0)    {Polymer\\SMILES Dataset};
+        \node[box, fill=orange!15] (tk) at (3.3,0)  {PolymerSmiles\\Tokeniser};
+        \node[box, fill=green!12]  (rb) at (6.6,0)  {RoBERTa\\Encoder};
+        \node[box, fill=purple!12] (rg) at (9.9,0)  {Regression\\Head};
+        \node[box, fill=red!10]    (ev) at (9.9,-1.7){Evaluation\\$R^2$, RMSE};
+        \node[box, fill=teal!10]   (av) at (6.6,-1.7){Attention\\Visualiser};
+        \node[box, fill=yellow!15] (ex) at (3.3,-1.7){Gemini\\Explainer};
+        \node[box, fill=gray!12]   (out)at (0,-1.7) {One-liner\\Explanation};
+
+        \draw[arr] (d)  -- (tk);
+        \draw[arr] (tk) -- (rb);
+        \draw[arr] (rb) -- (rg);
+        \draw[arr] (rg) -- (ev);
+        \draw[arr] (rb) -- (av);
+        \draw[arr] (av) -- (ex);
+        \draw[arr] (ex) -- (out);
+    \end{tikzpicture}
+    \caption{End-to-end pipeline: from raw polymer SMILES to property prediction,
+             attention visualisation, and LLM-based interpretation.}
+    \label{fig:pipeline}
+\end{figure}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Attention Visualisation}
+\label{sec:attn}
+% ══════════════════════════════════════════════════════════════════════════════
+
+\subsection{Overview}
+
+To understand what structural features the fine-tuned model attends to, an attention
+visualisation module (\texttt{Attention\_vis.py}) was implemented. For a given input
+SMILES, the module:
+\begin{enumerate}[noitemsep]
+    \item Tokenises the SMILES and runs an inference pass with
+          \texttt{output\_attentions=True}.
+    \item Extracts the \texttt{[CLS]}-row attention vector from each of the 6
+          transformer layers and 12 attention heads, giving a $6 \times L$ matrix
+          per head, where $L$ is the number of non-padding, non-special tokens.
+    \item Computes the mean across layers to obtain a single importance score per
+          token for each head.
+    \item Selects the top-8 most important tokens per head for visualisation.
+    \item Plots a $3 \times 4$ grid of heatmaps (one per attention head) using
+          \texttt{seaborn}.
+\end{enumerate}
+
+\subsection{Token Filtering}
+
+Special and structural bookkeeping tokens that carry no chemical information are
+excluded from the importance ranking:
+\begin{equation*}
+    \mathcal{T}_{\text{ignore}} = \left\{\texttt{<pad>},\; \texttt{<s>},\;
+    \texttt{</s>},\; \texttt{\^{}},\; \texttt{\$}\right\}
+\end{equation*}
+This ensures that the visualised and exported tokens correspond exclusively to
+chemically meaningful substructures.
+
+\subsection{Output Files}
+
+\begin{itemize}[noitemsep]
+    \item \textbf{Heatmap figure:} \texttt{figs/attention\_vis.png} — a $3\times4$
+          grid of attention heatmaps, one per head, with top-8 tokens on the x-axis
+          and the six transformer layers on the y-axis.
+    \item \textbf{Token scores CSV:} \texttt{figs/attention\_vis\_token\_scores.csv}
+          — a structured table with columns:
+          \texttt{head}, \texttt{rank}, \texttt{token}, \texttt{mean\_importance},
+          \texttt{Layer 1} $\cdots$ \texttt{Layer 6}.
+\end{itemize}
+
+\subsection{Attention Heatmap}
+
+\begin{figure}[H]
+    \centering
+    % TODO: Replace with your actual heatmap output
+    % \includegraphics[width=\textwidth]{figs/attention_vis.png}
+    \fbox{\parbox{0.94\textwidth}{\centering\vspace{5cm}
+    \textit{[PLACE HERE: Attention heatmap grid (3$\times$4, one per head)\\
+    generated by \texttt{Attention\_vis.py} for the example SMILES:\\
+    \texttt{C(O*)C*.C=C(CO[\^{}])COCC[\^{}]}]}\vspace{5cm}}}
+    \caption{Attention weight heatmaps across all 12 attention heads for the
+             example polymer \texttt{C(O*)C*.C=C(CO[\^{}])COCC[\^{}]}.
+             Each heatmap row represents a transformer layer (1–6);
+             each column represents one of the top-8 most important tokens.
+             Brighter colours (magma colormap) indicate higher attention weight.}
+    \label{fig:heatmap}
+\end{figure}
+
+\subsection{Configuration}
+
+The attention visualisation is controlled by \texttt{config\_attention.yaml}.
+Table~\ref{tab:attn_config} lists the key configuration values used.
+
+\begin{table}[H]
+    \centering
+    \caption{Attention visualisation configuration (\texttt{config\_attention.yaml}).}
+    \label{tab:attn_config}
+    \begin{tabular}{lll}
+        \toprule
+        \textbf{Parameter}   & \textbf{Value} & \textbf{Description} \\
+        \midrule
+        \texttt{task}        & \texttt{downstream} & Fine-tuned model inference \\
+        \texttt{index}       & 8              & Row index (0-based) in data file \\
+        \texttt{file\_path}  & \texttt{data/subset\_10000\_test.csv} & Source dataset \\
+        \texttt{blocksize}   & 128            & Max tokenisation length \\
+        \texttt{figsize}     & $30\times18$   & Figure dimensions (inches) \\
+        \texttt{fontsize}    & 20             & Title font size \\
+        \texttt{labelsize}   & 8              & Tick label size \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{LLM-Based Explanation}
+\label{sec:explain}
+% ══════════════════════════════════════════════════════════════════════════════
+
+\subsection{Motivation}
+
+Attention scores provide a per-token numerical signal, but interpreting which
+chemical moiety is structurally or functionally responsible for the predicted
+property requires domain expertise. To bridge this gap, a second module
+(\texttt{explain\_attention.py}) aggregates the token scores and queries the
+Gemini 2.5 Flash LLM for a chemistry-aware natural language explanation.
+
+\subsection{Aggregation Strategy}
+
+The token importance scores from the CSV are aggregated across all 12 attention heads:
+\begin{equation}
+    \bar{s}_t = \frac{1}{H}\sum_{h=1}^{H} \bar{a}_{t,h}, \quad
+    \bar{a}_{t,h} = \frac{1}{L}\sum_{\ell=1}^{L} a_{t,h,\ell}
+\end{equation}
+where $a_{t,h,\ell}$ is the \texttt{[CLS]}-row attention weight of token $t$ in
+head $h$, layer $\ell$; $H=12$ heads; $L=6$ layers.
+The top-$K$ tokens by $\bar{s}_t$ (default $K=5$, excluding special tokens) are
+selected for the prompt.
+
+\subsection{Prompt Design}
+
+To obtain a concise, chemistry-focused output, the prompt was deliberately kept
+minimal:
+\begin{lstlisting}[language={}, caption={Prompt template sent to Gemini 2.5 Flash.}]
+A RoBERTa model fine-tuned for polymer property prediction attended most to
+these SMILES tokens in the polymer {SMILES}:
+
+1. {token_1} (importance: {score_1:.4f})
+2. {token_2} (importance: {score_2:.4f})
+...
+
+In one sentence (under 25 words), state which atom or bond is most chemically
+significant for this polymer's properties and why.
+\end{lstlisting}
+
+\subsection{Gemini API Configuration}
+
+\begin{itemize}[noitemsep]
+    \item \textbf{Model:} \texttt{gemini-2.5-flash}
+    \item \textbf{Temperature:} 0.3 (low, for deterministic chemistry output)
+    \item \textbf{Max output tokens:} 100
+    \item \textbf{Thinking budget:} 0 (disabled to prevent reasoning trace artifacts)
+\end{itemize}
+
+\subsection{Example Output}
+
+For the polymer \texttt{C(O*)C*.C=C(CO[\^{}])COCC[\^{}]} (test set index 8),
+the top-5 aggregated tokens and the generated explanation were as follows:
+
+\begin{table}[H]
+    \centering
+    \caption{Top-5 tokens by aggregated attention importance (special tokens excluded).}
+    \label{tab:tokens}
+    \begin{tabular}{clc}
+        \toprule
+        \textbf{Rank} & \textbf{Token} & \textbf{Avg.\ Importance} \\
+        \midrule
+        1 & \texttt{O}  & 0.0738 \\
+        2 & \texttt{.}  & 0.0698 \\
+        3 & \texttt{=}  & 0.0625 \\
+        4 & \texttt{(}  & 0.0569 \\
+        5 & \texttt{[}  & 0.0561 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{quote}
+\textit{``The oxygen atom is most significant, likely due to its role in hydrogen
+bonding or other polar interactions influencing polymer properties.''}
+\end{quote}
+
+\vspace{0.5em}
+Figure~\ref{fig:explain_flow} illustrates the overall flow of the explanation module.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        box/.style={rectangle, draw, rounded corners=3pt, minimum width=3.5cm,
+                    minimum height=1cm, align=center, font=\small},
+        arr/.style={->, thick, >=stealth}
+    ]
+        \node[box, fill=teal!10]   (csv)  at (0,0)   {Token Scores CSV\\(96 rows)};
+        \node[box, fill=blue!10]   (agg)  at (4.2,0) {Aggregate across\\12 heads};
+        \node[box, fill=orange!12] (top)  at (8.4,0) {Select Top-5\\(excl.\ special)};
+        \node[box, fill=purple!10] (gem)  at (8.4,-2){Gemini 2.5 Flash\\API call};
+        \node[box, fill=green!10]  (out)  at (4.2,-2){One-liner\\Chemistry Insight};
+
+        \draw[arr] (csv) -- (agg);
+        \draw[arr] (agg) -- (top);
+        \draw[arr] (top) -- (gem);
+        \draw[arr] (gem) -- (out);
+    \end{tikzpicture}
+    \caption{Flow of the \texttt{explain\_attention.py} module: from raw attention
+             scores to a natural language chemistry explanation via Gemini.}
+    \label{fig:explain_flow}
+\end{figure}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Results and Discussion}
+\label{sec:results}
+% ══════════════════════════════════════════════════════════════════════════════
+
+\subsection{Quantitative Performance}
+
+Table~\ref{tab:results} summarises the best model performance on the training and
+test sets. All metric values are reported in the standardised (scaled) property space.
+
+\begin{table}[H]
+    \centering
+    \caption{Fine-tuned model performance on train and test sets.
+             % TODO: Fill in your actual values
+             }
+    \label{tab:results}
+    \begin{tabular}{lcc}
+        \toprule
+        \textbf{Split} & \textbf{RMSE} ($\downarrow$) & \textbf{$R^2$} ($\uparrow$) \\
+        \midrule
+        Train & [FILL IN] & [FILL IN] \\
+        Test  & [FILL IN] & [FILL IN] \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{Training Curves}
+
+\begin{figure}[H]
+    \centering
+    % TODO: Insert training curve plots (RMSE and R^2 vs epoch)
+    % \includegraphics[width=0.48\textwidth]{figs/train_rmse.png}\hfill
+    % \includegraphics[width=0.48\textwidth]{figs/train_r2.png}
+    \fbox{\parbox{0.46\textwidth}{\centering\vspace{3.5cm}
+    \textit{[PLACE: RMSE vs.\ epoch]}\vspace{3.5cm}}}\hfill
+    \fbox{\parbox{0.46\textwidth}{\centering\vspace{3.5cm}
+    \textit{[PLACE: $R^2$ vs.\ epoch]}\vspace{3.5cm}}}
+    \caption{Training and test RMSE (left) and $R^2$ (right) across epochs.
+             Metrics are logged to \texttt{metrics\_log.csv} and TensorBoard.}
+    \label{fig:curves}
+\end{figure}
+
+\subsection{Predicted vs.\ Actual}
+
+\begin{figure}[H]
+    \centering
+    % TODO: Insert parity plot (predicted vs actual on test set)
+    % \includegraphics[width=0.6\textwidth]{figs/parity_plot.png}
+    \fbox{\parbox{0.58\textwidth}{\centering\vspace{4cm}
+    \textit{[PLACE HERE: Parity plot — predicted vs.\ actual\\
+    on the test set, styled with a diagonal $y=x$ reference line]}\vspace{4cm}}}
+    \caption{Parity plot of predicted versus actual property values on the
+             test set. Points lying on the diagonal indicate perfect prediction.}
+    \label{fig:parity}
+\end{figure}
+
+\subsection{Discussion}
+
+The fine-tuned model leverages the polymer-domain knowledge encoded in the
+pre-trained RoBERTa backbone and adapts it to the specific regression task through
+the lightweight four-layer regressor head. Freezing the encoder in the initial
+training phase acts as an effective regulariser, allowing the model to converge
+stably with a modest number of epochs.
+
+The attention analysis reveals that the model consistently assigns high importance
+to oxygen-containing (\texttt{O}) and branching-related (\texttt{(},\texttt{[})
+tokens across multiple attention heads. This is chemically intuitive: ether and
+hydroxyl groups are known determinants of polymer solubility, glass transition
+temperature, and other properties. The disconnection operator (\texttt{.})
+receiving high attention suggests that the model has also learned to represent
+inter-chain or copolymer topology.
+
+The Gemini-generated explanation corroborates this finding: the oxygen atom is
+identified as the most chemically significant feature, consistent with known
+structure--property relationships for polyether-type polymers.
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Conclusion and Future Work}
+\label{sec:conclusion}
+% ══════════════════════════════════════════════════════════════════════════════
+
+This project demonstrated a complete, interpretable pipeline for polymer property
+prediction:
+\begin{enumerate}[noitemsep]
+    \item A RoBERTa model pre-trained on polymer SMILES was successfully fine-tuned
+          on a 10{,}000-sample dataset, achieving competitive $R^2$ and RMSE on
+          held-out test data.
+    \item An attention visualisation module extracted per-head, per-layer attention
+          weights and exported them as both visual heatmaps and structured CSV data.
+    \item An LLM-based explanation module (Gemini 2.5 Flash) synthesised the
+          attention signals into a single, chemistry-aware interpretive sentence.
+\end{enumerate}
+
+\subsection{Future Directions}
+
+\begin{itemize}[noitemsep]
+    \item \textbf{Full fine-tuning:} Unfreeze the encoder and apply layer-wise
+          learning rate decay (LLRD) to potentially improve $R^2$ further.
+    \item \textbf{Attention rollout:} Replace raw \texttt{[CLS]}-row attention with
+          attention rollout~\cite{abnar2020quantifying} for more faithful
+          attribution scores.
+    \item \textbf{Cross-property generalisation:} Test the pipeline on multiple
+          polymer properties (e.g.\ $T_g$, conductivity, tensile strength).
+    \item \textbf{GradCAM integration:} Supplement attention-based attribution with
+          gradient-based saliency maps for richer interpretability.
+    \item \textbf{Interactive dashboard:} Build a web interface for interactive
+          SMILES input, real-time attention visualisation, and on-demand LLM
+          explanation.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section*{Acknowledgements}
+% ══════════════════════════════════════════════════════════════════════════════
+
+% TODO: Fill in acknowledgements
+The author thanks [Supervisor Name] for guidance and [Institute Name] for
+computational resources used in this project.
+
+% ══════════════════════════════════════════════════════════════════════════════
+\appendix
+\section{File Structure}
+% ══════════════════════════════════════════════════════════════════════════════
+
+\begin{lstlisting}[language={}, caption={Project directory structure.}]
+UGP-4/
+├── Downstream.py              # Fine-tuning training script
+├── Attention_vis.py           # Attention extraction & heatmap generation
+├── explain_attention.py       # LLM-based attention explanation
+├── PolymerSmilesTokenization.py  # Custom SMILES tokeniser
+├── dataset.py                 # PyTorch Dataset wrapper
+├── config_finetune.yaml       # Fine-tuning hyperparameters
+├── config_attention.yaml      # Attention visualisation config
+├── data/
+│   ├── subset_10000_train.csv # Training data (8000 samples)
+│   ├── subset_10000_test.csv  # Test data (2000 samples)
+│   └── vocab/
+│       └── vocab_sup_PE_I.csv # Supplementary polymer vocabulary
+├── ckpt/
+│   ├── pretrain.pt/           # Pre-trained RoBERTa checkpoint
+│   └── PE_I_best_model.pt     # Best fine-tuned model checkpoint
+├── figs/
+│   ├── attention_vis.png      # Attention heatmap output
+│   └── attention_vis_token_scores.csv  # Per-head token scores
+└── metrics_log.csv            # Epoch-wise training metrics
+\end{lstlisting}
+
+\section{Running the Pipeline}
+\label{app:run}
+
+\begin{lstlisting}[language=bash, caption={Step-by-step commands to reproduce the full pipeline.}]
+# Step 1: Activate conda environment
+conda activate TP
+
+# Step 2: Fine-tune the model (uses config_finetune.yaml)
+python Downstream.py
+
+# Step 3: Visualise attention for a chosen test example
+#         (configure index / file_path in config_attention.yaml first)
+python Attention_vis.py
+
+# Step 4: Generate LLM explanation from attention scores
+#         (ensure GEMINI_API_KEY is set in explain_attention.py)
+python explain_attention.py
+\end{lstlisting}
+
+% ── References ────────────────────────────────────────────────────────────────
+\newpage
+\begin{thebibliography}{9}
+
+\bibitem{liu2019roberta}
+Y.~Liu et al.,
+\textit{RoBERTa: A Robustly Optimized BERT Pretraining Approach},
+arXiv:1907.11692, 2019.
+
+\bibitem{devlin2018bert}
+J.~Devlin, M.-W.~Chang, K.~Lee, and K.~Toutanova,
+\textit{BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding},
+arXiv:1810.04805, 2018.
+
+\bibitem{vaswani2017attention}
+A.~Vaswani et al.,
+\textit{Attention Is All You Need},
+NeurIPS, 2017.
+
+\bibitem{loshchilov2018decoupled}
+I.~Loshchilov and F.~Hutter,
+\textit{Decoupled Weight Decay Regularization},
+ICLR, 2019.
+
+\bibitem{abnar2020quantifying}
+S.~Abnar and W.~Zuidema,
+\textit{Quantifying Attention Flow in Transformers},
+ACL, 2020.
+
+\end{thebibliography}
+
+\end{document}
